@@ -4,6 +4,7 @@ import os
 
 enum MicrophoneError: Error {
   case unsupportedFormat
+  case inputNotReady
 }
 
 @MainActor
@@ -31,6 +32,14 @@ final class MicrophoneInput {
       try input.auAudioUnit.setDeviceID(device.id)
     }
     let format = input.outputFormat(forBus: 0)
+    // 使っていたマイクが消えた直後(マイク付きのモニタを抜いた)は、ハードの入力形式が壊れていたり、
+    // 出口の形式と食い違ったりする。そのまま installTap を呼ぶと Objective-C の例外になり、
+    // Swift の try では受け止められずアプリごと落ちる。ここで throw して、5秒おきの開き直しに回す
+    let hardware = input.inputFormat(forBus: 0)
+    guard
+      hardware.sampleRate > 0, hardware.channelCount > 0,
+      hardware.sampleRate == format.sampleRate, hardware.channelCount == format.channelCount
+    else { throw MicrophoneError.inputNotReady }
     guard
       format.sampleRate > 0,
       let source = AVAudioFormat(
